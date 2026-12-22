@@ -19,8 +19,8 @@ python tests/selftest.py --quick     # every layer, with a short training schedu
 ## Unit tests
 
 ```bash
-pytest tests/                        # all 38 tests; the 6 GPU tests need a GPU
-pytest tests/ -m "not gpu"           # the 32 CPU tests
+pytest tests/                        # all 43 tests; the 9 GPU tests need a GPU
+pytest tests/ -m "not gpu"           # the 34 CPU tests
 ```
 
 Tests marked `gpu` skip themselves when there is no CUDA device or the kernel cannot load
@@ -35,6 +35,7 @@ Tests marked `gpu` skip themselves when there is no CUDA device or the kernel ca
 | `test_cli_init.py` | 1 | | `atlas init` writes NMF files under the key `atlas train` reads |
 | `test_viz.py` | 4 | | Plot helpers, on matplotlib's headless Agg backend |
 | `test_roundtrip_gpu.py` | 1 | yes | The tiny cube trains, writes an `.atlas` file, and decodes |
+| `test_zero_band.py` | 5 | 3 of 5 | Cubes with an all-zero band, and loading a snapshot from before D3 growth |
 | `kernel/test_map_gaussians.py` | 1 | yes | CUDA Gaussian-to-tile mapping against a PyTorch reference |
 | `kernel/test_get_tile_bin_edges.py` | 2 | yes | Tile bins against the reference, including fewer intersections than tiles |
 | `kernel/test_tile_bins_regression.py` | 2 | yes | 600 small Gaussians on a 760x760 image, forward and backward |

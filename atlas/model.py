@@ -287,9 +287,7 @@ class GaussianImage_Cholesky_EA(nn.Module):
         with torch.no_grad():
             I = (A @ self.endmember_activated).view(-1, self.H, self.W, self.C).permute(0, 3, 1, 2).contiguous()
             mse_per_channel = F.mse_loss(I, self.image, reduction='none')
-            mse_per_channel_avg = mse_per_channel.mean(dim=(0, 2, 3))
-            psnr_per_channel = 10 * torch.log10(1.0 / mse_per_channel_avg)
-            psnr = psnr_per_channel.mean().item()
+            psnr = mean_band_psnr(mse_per_channel.mean(dim=(0, 2, 3))).item()
 
         self.optimizer.step()
         self.optimizer.zero_grad(set_to_none=True)

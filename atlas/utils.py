@@ -1,4 +1,5 @@
 import os
+import torch
 import torch.nn.functional as F
 from pytorch_msssim import ms_ssim, ssim
 import numpy as np
@@ -44,6 +45,14 @@ def loss_fn(pred, target, loss_type='L2', lambda_value=0.7):
     else:
         raise ValueError(f"Unknown loss_type: {loss_type!r}")
     return loss
+
+def mean_band_psnr(mse_per_band):
+    """
+    Mean over bands of 10 * log10(1 / MSE), for data in [0, 1]. mse_per_band: [C] tensor.
+    Each band's MSE is floored at 1e-12 (120 dB, as in `atlas decompress --reference`), so a
+    band that is reconstructed exactly, such as an all-zero band, does not make the mean infinite.
+    """
+    return (10 * torch.log10(1.0 / mse_per_band.clamp_min(1e-12))).mean()
 
 def compute_sam(original, reconstructed, eps=1e-8):
     """

@@ -98,6 +98,20 @@ class SimpleTrainerHSI:
             model_dict.update(pretrained_dict)
             self.gaussian_model.load_state_dict(model_dict)
 
+    def _load_snapshot(self, state_dict):
+        """Load a saved best model. D3 growth and pruning change the number of Gaussians N,
+        so the per-Gaussian tensors are resized first when the snapshot has a different N."""
+        model = self.gaussian_model
+        N = state_dict['_xyz'].shape[0]
+        if N != model._xyz.shape[0]:
+            device = model._xyz.device
+            model._xyz = nn.Parameter(torch.zeros(N, 2, device=device))
+            model._cholesky = nn.Parameter(torch.zeros(N, 3, device=device))
+            model._features_dc = nn.Parameter(torch.zeros(N, model.rank, device=device))
+            model._opacity = torch.ones(N, 1, device=device)
+            # cholesky_bound is a fixed (1, 3) buffer (broadcasts over N) — no resize needed.
+        model.load_state_dict(state_dict)
+
     def train(self):
         psnr_list, iter_list = [], []
         progress_bar = tqdm(range(1, self.iterations + 1), desc="Training progress")
@@ -111,7 +125,7 @@ class SimpleTrainerHSI:
             # QAT transition
             if self.qat_start > 0 and iter == self.qat_start:
                 print(f"\n[QAT] Transition at iter {iter}: loading best warmup model (PSNR {best_psnr:.2f})")
-                self.gaussian_model.load_state_dict(best_model_dict)
+                self._load_snapshot(best_model_dict)
                 self.gaussian_model.enable_quantization()
                 lr = self.gaussian_model.scheduler.get_last_lr()[0]
                 self.gaussian_model.optimizer = Adan(self.gaussian_model._gaussian_params(), lr=lr)
@@ -144,17 +158,7 @@ class SimpleTrainerHSI:
         progress_bar.close()
         psnr_value, ms_ssim_value, sam, bpppb = self.test()
         torch.save(self.gaussian_model.state_dict(), self.log_dir / "gaussian_model.pth.tar")
-        # Resize parameters if pruning changed N since best model was saved
-        best_N = best_model_dict['_xyz'].shape[0]
-        current_N = self.gaussian_model._xyz.shape[0]
-        if best_N != current_N:
-            device = self.gaussian_model._xyz.device
-            self.gaussian_model._xyz = nn.Parameter(torch.zeros(best_N, 2, device=device))
-            self.gaussian_model._cholesky = nn.Parameter(torch.zeros(best_N, 3, device=device))
-            self.gaussian_model._features_dc = nn.Parameter(torch.zeros(best_N, self.gaussian_model.rank, device=device))
-            self.gaussian_model._opacity = torch.ones(best_N, 1, device=device)
-            # cholesky_bound is a fixed (1, 3) buffer (broadcasts over N) — no resize needed.
-        self.gaussian_model.load_state_dict(best_model_dict)
+        self._load_snapshot(best_model_dict)
         best_psnr_value, best_ms_ssim_value, best_sam, best_bpppb = self.test(True)
         torch.save(best_model_dict, self.log_dir / "gaussian_model.best.pth.tar")
         # Emit the real compressed bitstream (only meaningful for a quantized model).
@@ -215,7 +219,7 @@ class SimpleTrainerHSI:
             # is a full-cube tensor; reduce and drop it before MS-SSIM so it is not held
             # resident alongside the pyramids (matters on multi-megapixel cubes).
             mse_per_channel_avg = F.mse_loss(I, self.gt_image, reduction='none').mean(dim=(0, 2, 3))
-            psnr = (10 * torch.log10(1.0 / mse_per_channel_avg)).mean().item()
+            psnr = mean_band_psnr(mse_per_channel_avg).item()
             del mse_per_channel_avg
 
         # MS-SSIM does 4 downsamplings, so it needs min(H, W) > (win_size - 1) * 2**4
